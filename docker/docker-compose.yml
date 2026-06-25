@@ -1,0 +1,100 @@
+version: "3.8"
+
+services:
+  # 1. PostgreSQL Vector Database (pgvector enabled)
+  db:
+    image: pgvector/pgvector:pg15
+    container_name: talentlens_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: talentlens
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. Redis Task Broker & Caching
+  redis:
+    image: redis:7-alpine
+    container_name: talentlens_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 3. FastAPI Core Backend Server
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: talentlens_backend
+    restart: always
+    environment:
+      - DATABASE_URL=postgresql://postgres:password123@db:5432/talentlens
+      - REDIS_URL=redis://redis:6379/0
+      - SECRET_KEY=super_secret_jwt_key_for_talentlens_ai_2026_enterprise_production_ready
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../backend/app:/app/backend/app
+      - ../ai_engine/app:/app/ai_engine/app
+      - uploads_data:/app/backend/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # 4. Next.js 15 App Router Frontend
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: talentlens_frontend
+    restart: always
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../frontend:/app
+      # Avoid overwriting node_modules inside container
+      - /app/node_modules
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+    depends_on:
+      - backend
+
+  # 5. Celery Worker for heavy background parsing
+  celery_worker:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: talentlens_celery_worker
+    restart: always
+    command: celery -A backend.app.core.celery worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://postgres:password123@db:5432/talentlens
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ../backend/app:/app/backend/app
+      - ../ai-engine/app:/app/ai_engine/app
+      - uploads_data:/app/backend/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  uploads_data:

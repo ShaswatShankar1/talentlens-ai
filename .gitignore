@@ -1,0 +1,16 @@
+# Node
+node_modules/
+**/node_modules/
+.next/
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Environment
+.env
+.env.local
+
+# Logs
+*.log
